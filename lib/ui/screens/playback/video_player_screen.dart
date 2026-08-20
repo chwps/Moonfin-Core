@@ -192,6 +192,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// True while the auto-hide cooldown is still running.
   bool _skipSegmentAutoHidePending = false;
   Timer? _skipSegmentAutoHideTimer;
+  String? _scrubPreviewSegmentId;
   bool _showNextUp = false;
   AggregatedItem? _nextUpItem;
   bool _nextUpDismissed = false;
@@ -2246,6 +2247,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     } else if (result.isNone && _skipSegment != null) {
       _clearSkipSegment();
     }
+  }
+
+  void _previewSkipSegment(Duration position) {
+    final result = _segmentService.previewPosition(position);
+    if (!result.shouldAsk || result.segment == null) {
+      _scrubPreviewSegmentId = null;
+      if (_skipSegment != null) _clearSkipSegment();
+      return;
+    }
+
+    final segment = result.segment!;
+    if (_scrubPreviewSegmentId == segment.id) return;
+    _scrubPreviewSegmentId = segment.id;
+    setState(() {
+      _skipSegment = segment;
+      _skipTo = segment.end;
+    });
+    _scheduleSkipSegmentAutoHide();
   }
 
   void _checkNextUp(Duration position) {
@@ -4514,6 +4533,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 _isSeeking = true;
                                 _seekValue = v;
                               });
+                              _scrubPreviewSegmentId =
+                                  _segmentService.activeSegment?.id;
+                              _previewSkipSegment(
+                                Duration(milliseconds: v.round()),
+                              );
                               _hideTimer?.cancel();
                             },
                             onChanged: (v) {
@@ -4522,6 +4546,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                 dismissVisiblePrompts: false,
                               );
                               setState(() => _seekValue = v);
+                              _previewSkipSegment(
+                                Duration(milliseconds: v.round()),
+                              );
                             },
                             onChangeEnd: (v) {
                               _suppressSeekPrompts();

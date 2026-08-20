@@ -37,6 +37,7 @@ final class AppleTvPlayerViewController: UIViewController {
     var onNextUpDismiss: (() -> Void)?
     var onSkipSegmentSelect: (() -> Void)?
     var onUserSeek: (() -> Void)?
+    var onScrubPosition: ((Int) -> Void)?
     var onSearchSubtitles: (() -> Void)?
     var onSubtitleDelayChanged: ((Int) -> Void)?
     var onDownloadSubtitle: ((String) -> Void)?
@@ -1917,6 +1918,9 @@ final class AppleTvPlayerViewController: UIViewController {
         // value, so refresh them on every step of the drag instead of waiting
         // for the periodic OSD tick.
         updateSkipSegmentCountdown()
+        if let scrubTargetMs {
+            onScrubPosition?(scrubTargetMs)
+        }
         scrubCommitTimer?.invalidate()
         scrubCommitTimer = Timer.scheduledTimer(
             withTimeInterval: 0.6, repeats: false

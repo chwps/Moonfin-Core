@@ -117,6 +117,8 @@ class AppleTvPlaybackPromptController {
   bool _skipSegmentVisible = false;
   Duration? _skipTo;
   MediaSegmentType? _skipSegmentType;
+  String? _scrubPreviewSegmentId;
+  bool _scrubPreviewLeftSegment = false;
   Completer<bool>? _stillWatchingCompleter;
   bool _disposed = false;
 
@@ -124,6 +126,46 @@ class AppleTvPlaybackPromptController {
     if (_disposed) return;
     _checkSegments(position);
     _checkNextUp(position, duration);
+  }
+
+  void onScrubPosition(Duration position) {
+    if (_disposed) return;
+    final service = _segmentService();
+    if (service == null) return;
+
+    final result = service.previewPosition(position);
+    if (!result.shouldAsk || result.segment == null) {
+      if (_scrubPreviewSegmentId != null) {
+        _scrubPreviewLeftSegment = true;
+      }
+      _scrubPreviewSegmentId = null;
+      if (_skipSegmentVisible) _clearSkipSegment();
+      return;
+    }
+
+    final segment = result.segment!;
+    if (_scrubPreviewSegmentId == segment.id) return;
+    if (service.activeSegment?.id == segment.id &&
+        !_scrubPreviewLeftSegment &&
+        !_skipSegmentVisible) {
+      _scrubPreviewSegmentId = segment.id;
+      return;
+    }
+
+    _scrubPreviewSegmentId = segment.id;
+    _scrubPreviewLeftSegment = false;
+    _skipSegmentVisible = true;
+    _skipTo = segment.end;
+    _skipSegmentType = segment.type;
+    unawaited(
+      _commands.showSkipSegment(
+        segment.type.displayName,
+        countdownStyle: _prefs.get(UserPreferences.mediaSegmentCountdown).name,
+        segmentStartMs: segment.start.inMilliseconds,
+        segmentEndMs: segment.end.inMilliseconds,
+      ),
+    );
+    _scheduleSkipSegmentAutoHide();
   }
 
   void _checkNextUp(Duration position, Duration duration) {
@@ -368,16 +410,7 @@ class AppleTvPlaybackPromptController {
             segmentEndMs: result.segment!.end.inMilliseconds,
           ),
         );
-        final autoHide = _prefs.get(UserPreferences.mediaSegmentAutoHide);
-        if (autoHide.seconds > 0) {
-          _skipSegmentAutoHideTimer = Timer(
-            Duration(seconds: autoHide.seconds),
-            () {
-              if (_disposed || !_skipSegmentVisible) return;
-              _clearSkipSegment();
-            },
-          );
-        }
+        _scheduleSkipSegmentAutoHide();
       }
       // isNew is false when the same segment is still active, i.e. the user
       // scrubbed back or forward inside it. The button is kept up (unless the
@@ -386,6 +419,20 @@ class AppleTvPlaybackPromptController {
     } else if (result.isNone && _skipSegmentVisible) {
       _clearSkipSegment();
     }
+  }
+
+  void _scheduleSkipSegmentAutoHide() {
+    _skipSegmentAutoHideTimer?.cancel();
+    _skipSegmentAutoHideTimer = null;
+    final autoHide = _prefs.get(UserPreferences.mediaSegmentAutoHide);
+    if (autoHide.seconds <= 0) return;
+    _skipSegmentAutoHideTimer = Timer(
+      Duration(seconds: autoHide.seconds),
+      () {
+        if (_disposed || !_skipSegmentVisible) return;
+        _clearSkipSegment();
+      },
+    );
   }
 
   void handleSkipSegment() {

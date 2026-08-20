@@ -1311,6 +1311,11 @@ class _AppleTvPlayerHostScreenState extends State<AppleTvPlayerHostScreen> {
         }
       case 'userSeeked':
         _prompts?.onUserSeeked();
+      case 'scrubPosition':
+        final positionMs = (action['positionMs'] as num?)?.toInt();
+        if (positionMs != null) {
+          _prompts?.onScrubPosition(Duration(milliseconds: positionMs));
+        }
       case 'nextUpPlay':
         unawaited(_prompts?.handleNextUpPlay() ?? Future<void>.value());
       case 'nextUpCancel':

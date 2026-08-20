@@ -267,6 +267,9 @@ final class AppleTvVideoChannel: NSObject, FlutterStreamHandler {
         vc.onUserSeek = { [weak self] in
             self?.send(["event": "userSeeked"])
         }
+        vc.onScrubPosition = { [weak self] positionMs in
+            self?.send(["event": "scrubPosition", "positionMs": positionMs])
+        }
         vc.onSearchSubtitles = { [weak self] in
             self?.send(["event": "searchSubtitles"])
         }

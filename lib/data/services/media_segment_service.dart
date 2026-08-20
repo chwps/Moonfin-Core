@@ -62,13 +62,27 @@ class MediaSegmentService {
   }
 
   SegmentCheckResult checkPosition(Duration position) {
+    return _checkPosition(position, updateActive: true);
+  }
+
+  /// Checks a scrub target without changing the playback state machine.
+  /// Previewing a segment must not trigger an automatic skip or make the next
+  /// real playback tick believe that the target was already visited.
+  SegmentCheckResult previewPosition(Duration position) {
+    return _checkPosition(position, updateActive: false);
+  }
+
+  SegmentCheckResult _checkPosition(
+    Duration position, {
+    required bool updateActive,
+  }) {
     if (_segments.isEmpty) return SegmentCheckResult.none;
 
     for (final segment in _segments) {
       if (position >= segment.start && position < segment.end) {
         final action = actionMap[segment.type] ?? MediaSegmentAction.nothing;
 
-        if (_activeSegment?.id == segment.id) {
+        if (updateActive && _activeSegment?.id == segment.id) {
           if (action == MediaSegmentAction.askToSkip) {
             return SegmentCheckResult(
               action: MediaSegmentAction.askToSkip,
@@ -80,7 +94,7 @@ class MediaSegmentService {
           return SegmentCheckResult.none;
         }
 
-        _activeSegment = segment;
+        if (updateActive) _activeSegment = segment;
         if (action == MediaSegmentAction.nothing) {
           return SegmentCheckResult.none;
         }
@@ -107,7 +121,7 @@ class MediaSegmentService {
       }
     }
 
-    _activeSegment = null;
+    if (updateActive) _activeSegment = null;
     return SegmentCheckResult.none;
   }
 }
