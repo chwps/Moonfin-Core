@@ -215,6 +215,58 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   TrickplayInfo? _trickplayInfo;
   String? _trickplayMediaSourceId;
 
+  /// Chapters of the current item, cached so the seekbar overlay can read
+  /// them synchronously on every position tick.
+  List<({int startMs, String? name, int index})> _currentChapters = const [];
+
+  /// Resolves the chapters of [item] (online or offline) into a lightweight
+  /// list of start offset + optional name, ready for timeline rendering.
+  /// Pure (no [context] access) so it can run from `initState`.
+  List<({int startMs, String? name, int index})> _resolveChapters(
+    dynamic item,
+  ) {
+    List<Map<String, dynamic>>? rawChapters;
+    if (item is AggregatedItem) {
+      rawChapters = item.chapters;
+    } else if (item is String) {
+      rawChapters = (_manager.currentOfflineMetadata?['Chapters'] as List?)
+          ?.cast<Map<String, dynamic>>();
+    }
+    if (rawChapters == null || rawChapters.isEmpty) return const [];
+    final out = <({int startMs, String? name, int index})>[];
+    for (var i = 0; i < rawChapters.length; i++) {
+      final ticks = (rawChapters[i]['StartPositionTicks'] as num?)?.toInt() ??
+          0;
+      final name = (rawChapters[i]['Name'] as String?)?.trim();
+      out.add((
+        startMs: ticks ~/ 10000,
+        name: (name != null && name.isNotEmpty) ? name : null,
+        index: i,
+      ));
+    }
+    return out;
+  }
+
+  /// The chapter currently visible at the live (or scrubbed) position, with
+  /// its name (or a localized fallback when the server sent none).
+  String? _currentChapterTitle(Duration position) {
+    final chapters = _currentChapters;
+    if (chapters.isEmpty) return null;
+    final ms = position.inMilliseconds;
+    ({int startMs, String? name, int index})? current;
+    for (final chapter in chapters) {
+      if (chapter.startMs <= ms) {
+        current = chapter;
+      } else {
+        break;
+      }
+    }
+    if (current == null) return null;
+    final name = current.name;
+    if (name != null) return name;
+    return AppLocalizations.of(context).chapterNumber(current.index + 1);
+  }
+
   final _overlayFocus = FocusNode();
   final _tvSeekbarFocus = FocusNode(debugLabel: 'video_player_tv_seekbar');
   final _tvSkipSegmentFocus = FocusNode(
@@ -1491,6 +1543,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _loadSegmentsForCurrentItem() async {
     final item = _queue.currentItem;
+    // Resolve chapters synchronously so the timeline marks are up before the
+    // (async) segment load finishes.
+    if (mounted) {
+      setState(() {
+        _currentChapters = _resolveChapters(item);
+      });
+    }
     if (item is AggregatedItem) {
       _segmentService = _createSegmentService(item);
       await _segmentService.loadSegments(item.id);
@@ -4191,6 +4250,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     required String center,
     required String right,
     bool bold = false,
+    String? chapterTitle,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.spaceLg),
@@ -4199,6 +4259,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         center: center,
         right: right,
         bold: bold,
+        chapterTitle: chapterTitle,
       ),
     );
   }
@@ -4443,6 +4504,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           thumbHeight: trickplayTile.thumbHeight,
                           tileWidth: trickplayTile.tileWidth,
                           tileHeight: trickplayTile.tileHeight,
+                          // While the preview is up the title lives next to
+                          // the scrub time, so keep the row below clean.
+                          chapterTitle: _currentChapterTitle(livePosition),
                         ),
                       ),
                     if (hasAboveRow)
@@ -4494,71 +4558,102 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                       },
                       child: ExcludeFocus(
                         excluding: PlatformDetection.isTV,
-                        child: SliderTheme(
-                          data: SliderThemeData(
-                            trackHeight: 4,
-                            thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 7,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            SliderTheme(
+                              data: SliderThemeData(
+                                trackHeight: 4,
+                                thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 7,
+                                ),
+                                overlayShape: const RoundSliderOverlayShape(
+                                  overlayRadius: 14,
+                                ),
+                                activeTrackColor:
+                                    AppColorScheme.rangeProgress,
+                                secondaryActiveTrackColor:
+                                    AppColorScheme.rangeTrack.withValues(
+                                      alpha: 0.8,
+                                    ),
+                                inactiveTrackColor:
+                                    AppColorScheme.rangeTrack,
+                                thumbColor:
+                                    (PlatformDetection.isTV &&
+                                            _seekbarFocused)
+                                        ? Colors.white
+                                        : AppColorScheme.rangeThumb,
+                                overlayColor:
+                                    AppColorScheme.rangeThumb.withValues(
+                                      alpha: 0.2,
+                                    ),
+                              ),
+                              child: Slider(
+                                value: positionMs.clamp(0.0, durationMs),
+                                secondaryTrackValue: bufferMs.clamp(
+                                  0.0,
+                                  durationMs,
+                                ),
+                                max: durationMs,
+                                onChangeStart: (v) {
+                                  _suppressSeekPrompts(
+                                    duration:
+                                        _seekDragPromptSuppressionDuration,
+                                  );
+                                  _scrubSeekDebounceTimer?.cancel();
+                                  _scrubSeekDebounceTimer = null;
+                                  _pendingScrubSeekTarget = null;
+                                  setState(() {
+                                    _isSeeking = true;
+                                    _seekValue = v;
+                                  });
+                                  _scrubPreviewSegmentId =
+                                      _segmentService.activeSegment?.id;
+                                  _previewSkipSegment(
+                                    Duration(milliseconds: v.round()),
+                                  );
+                                  _hideTimer?.cancel();
+                                },
+                                onChanged: (v) {
+                                  _suppressSeekPrompts(
+                                    duration:
+                                        _seekDragPromptSuppressionDuration,
+                                    dismissVisiblePrompts: false,
+                                  );
+                                  setState(() => _seekValue = v);
+                                  _previewSkipSegment(
+                                    Duration(milliseconds: v.round()),
+                                  );
+                                },
+                                onChangeEnd: (v) {
+                                  _suppressSeekPrompts();
+                                  _scheduleDebouncedScrubSeek(
+                                    Duration(milliseconds: v.round()),
+                                    showControls: false,
+                                  );
+                                  _scheduleHide();
+                                },
+                              ),
                             ),
-                            overlayShape: const RoundSliderOverlayShape(
-                              overlayRadius: 14,
-                            ),
-                            activeTrackColor: AppColorScheme.rangeProgress,
-                            secondaryActiveTrackColor: AppColorScheme.rangeTrack
-                                .withValues(alpha: 0.8),
-                            inactiveTrackColor: AppColorScheme.rangeTrack,
-                            thumbColor:
-                                (PlatformDetection.isTV && _seekbarFocused)
-                                ? Colors.white
-                                : AppColorScheme.rangeThumb,
-                            overlayColor: AppColorScheme.rangeThumb.withValues(
-                              alpha: 0.2,
-                            ),
-                          ),
-                          child: Slider(
-                            value: positionMs.clamp(0.0, durationMs),
-                            secondaryTrackValue: bufferMs.clamp(
-                              0.0,
-                              durationMs,
-                            ),
-                            max: durationMs,
-                            onChangeStart: (v) {
-                              _suppressSeekPrompts(
-                                duration: _seekDragPromptSuppressionDuration,
-                              );
-                              _scrubSeekDebounceTimer?.cancel();
-                              _scrubSeekDebounceTimer = null;
-                              _pendingScrubSeekTarget = null;
-                              setState(() {
-                                _isSeeking = true;
-                                _seekValue = v;
-                              });
-                              _scrubPreviewSegmentId =
-                                  _segmentService.activeSegment?.id;
-                              _previewSkipSegment(
-                                Duration(milliseconds: v.round()),
-                              );
-                              _hideTimer?.cancel();
-                            },
-                            onChanged: (v) {
-                              _suppressSeekPrompts(
-                                duration: _seekDragPromptSuppressionDuration,
-                                dismissVisiblePrompts: false,
-                              );
-                              setState(() => _seekValue = v);
-                              _previewSkipSegment(
-                                Duration(milliseconds: v.round()),
-                              );
-                            },
-                            onChangeEnd: (v) {
-                              _suppressSeekPrompts();
-                              _scheduleDebouncedScrubSeek(
-                                Duration(milliseconds: v.round()),
-                                showControls: false,
-                              );
-                              _scheduleHide();
-                            },
-                          ),
+                            // Chapter marks float above the track; the painter
+                            // aligns them to the slider's own track insets so
+                            // they line up exactly on every platform.
+                            if (_currentChapters.isNotEmpty)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: CustomPaint(
+                                    painter: _ChapterMarksPainter(
+                                      startMs: _currentChapters
+                                          .map((c) => c.startMs)
+                                          .toList(),
+                                      durationMs: durationMs,
+                                      color: AppColorScheme.accent,
+                                      thumbRadius: 7,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
@@ -4581,6 +4676,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         duration: duration,
                         use24Hour: use24Hour,
                       ),
+                      // The title moves into the trickplay preview while it is
+                      // on screen; otherwise it sits above the time row.
+                      chapterTitle: trickplayTile != null
+                          ? null
+                          : _currentChapterTitle(livePosition),
                     ),
                   ],
                 );
@@ -4601,10 +4701,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     required double thumbHeight,
     required int tileWidth,
     required int tileHeight,
+    String? chapterTitle,
   }) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final displayWidth = (screenWidth * 0.4).clamp(240.0, 520.0).toDouble();
     final displayHeight = displayWidth * (thumbHeight / thumbWidth);
+    final title = chapterTitle?.trim() ?? '';
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -4634,14 +4736,47 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           ),
         ),
         const SizedBox(height: AppSpacing.spaceXs),
-        Text(
-          formatPlaybackDuration(position),
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: AppTypography.fontSizeXs,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+        // Without a chapter the scrub time stays centered as before; with one
+        // it moves to the right end of a row whose left side holds the title,
+        // so the preview never grows a third row.
+        title.isEmpty
+            ? Text(
+                formatPlaybackDuration(position),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: AppTypography.fontSizeXs,
+                  fontWeight: FontWeight.w600,
+                ),
+              )
+            : SizedBox(
+                width: displayWidth,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        // Same colour as the scrub time on the other side.
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: AppTypography.fontSizeXs,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.spaceSm),
+                    Text(
+                      formatPlaybackDuration(position),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: AppTypography.fontSizeXs,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
       ],
     );
   }
@@ -7440,4 +7575,87 @@ class _DelayFooterState extends State<_DelayFooter> {
       ),
     );
   }
+}
+
+/// Paints the vertical chapter marks on the seekbar.
+///
+/// The marks are drawn as short rounded bars centered on the track. The
+/// horizontal insets mirror the Material [Slider]'s thumb radius so a mark at
+/// the very start or end of the media lines up with the thumb's resting
+/// position, exactly like the track ends do.
+class _ChapterMarksPainter extends CustomPainter {
+  _ChapterMarksPainter({
+    required this.startMs,
+    required this.durationMs,
+    required this.color,
+    required this.thumbRadius,
+  });
+
+  final List<int> startMs;
+  final double durationMs;
+  final Color color;
+  final double thumbRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (durationMs <= 0) return;
+
+    // The Material track spans the full width minus the thumb radius on each
+    // side, so a mark is offset by that much to line up with the track ends.
+    final inset = thumbRadius;
+    final range = (size.width - inset * 2).clamp(0.0, double.infinity);
+    if (range <= 0) return;
+
+    // Half the mark height so it reads clearly on the 4px track at any DPI.
+    const halfHeight = 8.0;
+
+    final fill = Paint()..color = color;
+    // A slightly larger dark backing keeps the mark visible whether it sits
+    // on the played (accent) or unplayed (track) part of the bar.
+    final backing = Paint()..color = Colors.black.withValues(alpha: 0.35);
+    final radius = AppColorScheme.isPixel
+        ? Radius.zero
+        : const Radius.circular(2);
+    final backingRadius = AppColorScheme.isPixel
+        ? Radius.zero
+        : const Radius.circular(3);
+
+    for (final ms in startMs) {
+      if (ms < 0) continue;
+      // Skip a mark right at 0: the track start already shows it.
+      if (ms <= 500) continue;
+      if (ms >= durationMs) continue;
+      final x = inset + (ms / durationMs) * range;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            x - 2,
+            size.height / 2 - halfHeight - 1,
+            4,
+            halfHeight * 2 + 2,
+          ),
+          backingRadius,
+        ),
+        backing,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            x - 1.5,
+            size.height / 2 - halfHeight,
+            3,
+            halfHeight * 2,
+          ),
+          radius,
+        ),
+        fill,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ChapterMarksPainter oldDelegate) =>
+      oldDelegate.startMs != startMs ||
+      oldDelegate.durationMs != durationMs ||
+      oldDelegate.color != color;
 }
