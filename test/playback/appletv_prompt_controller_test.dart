@@ -606,6 +606,44 @@ void main() {
       expect(h.commands.count('hideSkipSegment'), greaterThan(0));
     });
 
+    test('scrubbing inside the segment keeps the button up', () async {
+      final prefs = await _prefs();
+      final h = _Harness(prefs);
+      h.segmentService = await _segmentServiceWith(prefs, [
+        _segmentJson(id: 's1', type: 'Intro', startMs: 5000, endMs: 65000),
+      ]);
+
+      h.controller.onPositionTick(
+        const Duration(milliseconds: 6000),
+        const Duration(minutes: 40),
+      );
+      expect(h.commands.count('showSkipSegment'), 1);
+
+      // Scrub back and forward inside the segment: the button must stay up,
+      // neither re-presented nor hidden, until the suppression window ends.
+      h.controller.onUserSeeked();
+      expect(h.commands.count('hideSkipSegment'), 0);
+
+      h.now = h.now.add(const Duration(milliseconds: 1200));
+      h.controller.onPositionTick(
+        const Duration(milliseconds: 40000),
+        const Duration(minutes: 40),
+      );
+      h.controller.onPositionTick(
+        const Duration(milliseconds: 8000),
+        const Duration(minutes: 40),
+      );
+      expect(h.commands.count('showSkipSegment'), 1);
+      expect(h.commands.count('hideSkipSegment'), 0);
+
+      // Leaving the segment still hides it.
+      h.controller.onPositionTick(
+        const Duration(milliseconds: 66000),
+        const Duration(minutes: 40),
+      );
+      expect(h.commands.count('hideSkipSegment'), 1);
+    });
+
     test('an auto-skip intro seeks to the segment end', () async {
       final prefs = await _prefs();
       await prefs.set(

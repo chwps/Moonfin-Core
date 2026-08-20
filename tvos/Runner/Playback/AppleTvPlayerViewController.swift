@@ -109,6 +109,14 @@ final class AppleTvPlayerViewController: UIViewController {
     private var skipSegmentStartMs = 0
     private var skipSegmentEndMs = 0
     private var skipSegmentCountdownStyle = "none"
+    // Rendering-only gate, driven by the live position. Once the position
+    // reaches the segment end the button is removed and stays removed (sticky)
+    // so a scrub commit that lands past the end can't flash it back on for a
+    // frame before the Dart segment state machine re-evaluates. It is cleared
+    // when a scrub comes back inside the segment, and reset on every fresh
+    // presentation. It never touches the Dart-side auto-hide timer, which owns
+    // skipSegmentActive.
+    private var skipSegmentScrubHidden = false
     private let skipRingSize: CGFloat = 72
 
     private let loadingOverlay = UIView()
@@ -1222,6 +1230,8 @@ final class AppleTvPlayerViewController: UIViewController {
         label: String, countdownStyle: String, segmentStartMs: Int, segmentEndMs: Int
     ) {
         skipSegmentActive = true
+        // A fresh segment presentation clears any stale scrub gate.
+        skipSegmentScrubHidden = false
         skipSegmentLabel.text = label
         skipSegmentCountdownStyle = countdownStyle
         skipSegmentStartMs = segmentStartMs
@@ -1243,13 +1253,26 @@ final class AppleTvPlayerViewController: UIViewController {
             skipSegmentCountdownStyle == "timer" || skipSegmentCountdownStyle == "both"
         let showRing =
             skipSegmentCountdownStyle == "progressBar" || skipSegmentCountdownStyle == "both"
+
+        // During a scrub the scrub value is authoritative; do not let
+        // background playback ticks overwrite it.
+        let positionMs = scrubTargetMs ?? Int(player.currentTime * 1000)
+        if positionMs >= skipSegmentEndMs {
+            skipSegmentScrubHidden = true
+        } else if scrubTargetMs != nil {
+            // The scrub came back inside the segment: bring the button back.
+            skipSegmentScrubHidden = false
+        }
+        skipSegmentButton.isHidden = skipSegmentScrubHidden
+        if skipSegmentScrubHidden {
+            return
+        }
         guard durationMs > 0, showTimer || showRing else {
             skipSegmentTimerLabel.isHidden = true
             skipSegmentRingContainer.isHidden = true
             return
         }
 
-        let positionMs = Int(player.currentTime * 1000)
         let remainingSec = min(max(0, (skipSegmentEndMs - positionMs) / 1000), durationMs / 1000)
         let numberInRing = showTimer && showRing && remainingSec < 60
         let progress = 1 - Double(positionMs - skipSegmentStartMs) / Double(durationMs)
@@ -1890,6 +1913,10 @@ final class AppleTvPlayerViewController: UIViewController {
         scrubTargetMs = min(durationMs, max(0, base + deltaMs))
         renderProgress()
         updateTrickplay()
+        // The skip segment countdown and its scrub gate track the live scrub
+        // value, so refresh them on every step of the drag instead of waiting
+        // for the periodic OSD tick.
+        updateSkipSegmentCountdown()
         scrubCommitTimer?.invalidate()
         scrubCommitTimer = Timer.scheduledTimer(
             withTimeInterval: 0.6, repeats: false
@@ -1914,8 +1941,11 @@ final class AppleTvPlayerViewController: UIViewController {
         scrubCommitTimer?.invalidate()
         scrubCommitTimer = nil
         scrubTargetMs = nil
+        // The position reverts on cancel, so the scrub gate must not linger.
+        skipSegmentScrubHidden = false
         trickplayContainer.isHidden = true
         renderProgress()
+        updateSkipSegmentCountdown()
     }
 
     private func updateTrickplay() {

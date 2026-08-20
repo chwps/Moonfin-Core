@@ -348,42 +348,41 @@ class AppleTvPlaybackPromptController {
       return;
     }
 
-    if (_areSeekPromptsSuppressed()) {
-      if (_skipSegmentVisible) {
-        _clearSkipSegment();
-      }
-      return;
-    }
-
-    if (result.shouldAsk && result.isNew && result.segment != null) {
-      final isOutro = result.segment!.type == MediaSegmentType.outro;
-      if (replaceSkipOutroWithNextUp && isOutro && _shouldShowNextUp()) {
-        _presentNextUp();
-        return;
-      }
-      _skipSegmentVisible = true;
-      _skipTo = result.skipTo;
-      _skipSegmentType = result.segment!.type;
-      unawaited(
-        _commands.showSkipSegment(
-          result.segment!.type.displayName,
-          countdownStyle: _prefs
-              .get(UserPreferences.mediaSegmentCountdown)
-              .name,
-          segmentStartMs: result.segment!.start.inMilliseconds,
-          segmentEndMs: result.segment!.end.inMilliseconds,
-        ),
-      );
-      final autoHide = _prefs.get(UserPreferences.mediaSegmentAutoHide);
-      if (autoHide.seconds > 0) {
-        _skipSegmentAutoHideTimer = Timer(
-          Duration(seconds: autoHide.seconds),
-          () {
-            if (_disposed || !_skipSegmentVisible) return;
-            _clearSkipSegment();
-          },
+    if (result.shouldAsk && result.segment != null) {
+      if (result.isNew) {
+        final isOutro = result.segment!.type == MediaSegmentType.outro;
+        if (replaceSkipOutroWithNextUp && isOutro && _shouldShowNextUp()) {
+          _presentNextUp();
+          return;
+        }
+        _skipSegmentVisible = true;
+        _skipTo = result.skipTo;
+        _skipSegmentType = result.segment!.type;
+        unawaited(
+          _commands.showSkipSegment(
+            result.segment!.type.displayName,
+            countdownStyle: _prefs
+                .get(UserPreferences.mediaSegmentCountdown)
+                .name,
+            segmentStartMs: result.segment!.start.inMilliseconds,
+            segmentEndMs: result.segment!.end.inMilliseconds,
+          ),
         );
+        final autoHide = _prefs.get(UserPreferences.mediaSegmentAutoHide);
+        if (autoHide.seconds > 0) {
+          _skipSegmentAutoHideTimer = Timer(
+            Duration(seconds: autoHide.seconds),
+            () {
+              if (_disposed || !_skipSegmentVisible) return;
+              _clearSkipSegment();
+            },
+          );
+        }
       }
+      // isNew is false when the same segment is still active, i.e. the user
+      // scrubbed back or forward inside it. The button is kept up (unless the
+      // user already dismissed it); the native side resyncs its countdown
+      // from its own playback position and the auto-hide timer keeps running.
     } else if (result.isNone && _skipSegmentVisible) {
       _clearSkipSegment();
     }
@@ -438,19 +437,16 @@ class AppleTvPlaybackPromptController {
       _suppressSeekPromptsUntil = until;
     }
 
-    final hadSkipPrompt = _skipSegmentVisible;
-    final hadNextUpPrompt = _showNextUp;
-    if (!hadSkipPrompt && !hadNextUpPrompt) return;
+    // The skip segment prompt is deliberately not dismissed here: scrubbing
+    // through the timeline must not clear it. The first position tick after
+    // the suppression window re-evaluates the segment state and clears the
+    // prompt only if the position really left the segment.
+    if (!_showNextUp) return;
 
-    if (hadSkipPrompt) {
-      _clearSkipSegment();
-    }
-    if (hadNextUpPrompt) {
-      _nextUpTimer?.cancel();
-      _showNextUp = false;
-      unawaited(_commands.hideNextUp());
-      _commands.setSuppressAutoNext(false);
-    }
+    _nextUpTimer?.cancel();
+    _showNextUp = false;
+    unawaited(_commands.hideNextUp());
+    _commands.setSuppressAutoNext(false);
   }
 
   bool _areSeekPromptsSuppressed() {

@@ -2186,27 +2186,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
     if (!dismissVisiblePrompts || !mounted) return;
 
-    final hadSkipPrompt = _skipSegment != null;
-    final hadNextUpPrompt = _showNextUp;
-    if (!hadSkipPrompt && !hadNextUpPrompt) return;
+    // The skip segment prompt is deliberately not dismissed here: scrubbing
+    // through the timeline must not clear it. The first position tick after
+    // the suppression window re-evaluates the segment state and clears the
+    // prompt only if the position really left the segment.
+    if (!_showNextUp) return;
 
-    if (hadSkipPrompt) {
-      _resetSkipSegmentAutoHide();
-    }
     setState(() {
-      if (hadSkipPrompt) {
-        _skipSegment = null;
-        _skipTo = null;
-      }
-      if (hadNextUpPrompt) {
-        _showNextUp = false;
-        _nextUpItem = null;
-      }
+      _showNextUp = false;
+      _nextUpItem = null;
     });
 
-    if (hadNextUpPrompt) {
-      _manager.suppressAutoNext = false;
-    }
+    _manager.suppressAutoNext = false;
   }
 
   void _checkSegments(Duration position) {
@@ -2232,26 +2223,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _clearSkipSegment();
       return;
     }
-    if (_areSeekPromptsSuppressed()) {
-      if (_skipSegment != null) {
-        _clearSkipSegment();
+    if (result.shouldAsk && result.segment != null) {
+      if (result.isNew) {
+        final isOutro = result.segment!.type == MediaSegmentType.outro;
+        if (replaceSkipOutroWithNextUp && isOutro && _shouldShowNextUpOverlay()) {
+          _presentNextUpOverlay();
+          return;
+        }
+        setState(() {
+          _skipSegment = result.segment;
+          _skipTo = result.skipTo;
+          _controlsVisible = false;
+        });
+        _hideTimer?.cancel();
+        _scheduleSkipSegmentAutoHide();
+        _focusTvSkipSegment();
       }
-      return;
-    }
-    if (result.shouldAsk && result.isNew && result.segment != null) {
-      final isOutro = result.segment!.type == MediaSegmentType.outro;
-      if (replaceSkipOutroWithNextUp && isOutro && _shouldShowNextUpOverlay()) {
-        _presentNextUpOverlay();
-        return;
-      }
-      setState(() {
-        _skipSegment = result.segment;
-        _skipTo = result.skipTo;
-        _controlsVisible = false;
-      });
-      _hideTimer?.cancel();
-      _scheduleSkipSegmentAutoHide();
-      _focusTvSkipSegment();
+      // isNew is false when the same segment is still active, i.e. the user
+      // scrubbed back or forward inside it. The button is kept up (unless the
+      // user already dismissed it) and the overlay resyncs its countdown from
+      // the position stream; the auto-hide timer keeps running unmodified.
     } else if (result.isNone && _skipSegment != null) {
       _clearSkipSegment();
     }
@@ -2513,11 +2504,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _skipSegmentAutoHidePending = false;
   }
 
+  /// The position the skip button should track. While the user is scrubbing
+  /// the seekbar the player position stream is frozen, so the live scrub value
+  /// is used instead to keep the countdown in sync with the drag. It also
+  /// drives the button's visibility gate below.
+  Duration get _skipSegmentLivePosition => _isSeeking
+      ? Duration(milliseconds: _seekValue.round())
+      : _state.position;
+
   /// Whether the skip button is currently drawn. While the auto-hide cooldown
   /// runs it stays up on its own; afterwards it rides along with the OSD.
   /// With auto-hide off it stays up until the segment ends.
+  ///
+  /// While a scrub carries the position past the segment end the button is
+  /// removed; scrubbing back inside brings it right back. This only gates the
+  /// drawing — it never touches the auto-hide timer, which keeps running on
+  /// its own schedule.
   bool get _isSkipSegmentButtonVisible =>
       _skipSegment != null &&
+      _skipSegmentLivePosition < _skipSegment!.end &&
       (!_skipSegmentAutoHideEnabled ||
           _skipSegmentAutoHidePending ||
           _controlsVisible);
@@ -3588,8 +3593,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             ? _tvSkipSegmentFocus
                             : null,
                         onDismiss: _clearSkipSegment,
-                        positionStream: _state.positionStream,
-                        initialPosition: _state.position,
+                        positionStream: _isSeeking
+                            ? null
+                            : _state.positionStream,
+                        initialPosition: _skipSegmentLivePosition,
                       ),
                     if (_showNextUp && _nextUpItem != null)
                       NextUpOverlay(
