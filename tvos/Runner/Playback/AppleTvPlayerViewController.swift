@@ -1440,7 +1440,7 @@ final class AppleTvPlayerViewController: UIViewController {
         // Back dismisses the skip button for the rest of the segment, the way
         // the Flutter player does. The segment state machine keeps it from
         // showing again until the segment is left and reentered.
-        if skipSegmentActive {
+        if skipSegmentActive && !skipSegmentScrubHidden {
             hideSkipSegment()
             return
         }
@@ -1623,7 +1623,7 @@ final class AppleTvPlayerViewController: UIViewController {
                 showOsd()
                 return
             case .select:
-                if skipSegmentActive {
+                if skipSegmentActive && !skipSegmentScrubHidden {
                     let osdWasOnScreen = isOsdOnScreen
                     hideSkipSegment()
                     onSkipSegmentSelect?()
