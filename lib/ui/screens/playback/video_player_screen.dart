@@ -250,6 +250,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// The chapter currently visible at the live (or scrubbed) position, with
   /// its name (or a localized fallback when the server sent none).
   String? _currentChapterTitle(Duration position) {
+    final chapter = _chapterAt(position);
+    if (chapter == null) return null;
+    final name = chapter.name;
+    if (name != null) return name;
+    return AppLocalizations.of(context).chapterNumber(chapter.index + 1);
+  }
+
+  /// The chapter that starts at or before [position], or null when there is
+  /// none (no chapters, or before the first one).
+  ({int startMs, String? name, int index})? _chapterAt(Duration position) {
     final chapters = _currentChapters;
     if (chapters.isEmpty) return null;
     final ms = position.inMilliseconds;
@@ -261,10 +271,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         break;
       }
     }
-    if (current == null) return null;
-    final name = current.name;
-    if (name != null) return name;
-    return AppLocalizations.of(context).chapterNumber(current.index + 1);
+    return current;
   }
 
   final _overlayFocus = FocusNode();
@@ -4234,6 +4241,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     required Duration position,
     required Duration duration,
     required bool use24Hour,
+    String? chapterTitle,
   }) {
     return formatPlaybackTimeSlot(
       context,
@@ -4242,6 +4250,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       duration: duration,
       use24Hour: use24Hour,
       playbackSpeed: _state.playbackSpeed,
+      chapterTitle: chapterTitle,
     );
   }
 
@@ -4250,7 +4259,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     required String center,
     required String right,
     bool bold = false,
-    String? chapterTitle,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.spaceLg),
@@ -4259,7 +4267,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         center: center,
         right: right,
         bold: bold,
-        chapterTitle: chapterTitle,
       ),
     );
   }
@@ -4461,23 +4468,27 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                     .toDouble();
                 final seekPosition = Duration(milliseconds: positionMs.round());
                 final livePosition = _isSeeking ? seekPosition : position;
+                final chapterTitleAt = _currentChapterTitle(livePosition);
                 final aboveLeft = _timeSlotLabel(
                   aboveLeftSlot,
                   position: livePosition,
                   duration: duration,
                   use24Hour: use24Hour,
+                  chapterTitle: chapterTitleAt,
                 );
                 final aboveCenter = _timeSlotLabel(
                   aboveCenterSlot,
                   position: livePosition,
                   duration: duration,
                   use24Hour: use24Hour,
+                  chapterTitle: chapterTitleAt,
                 );
                 final aboveRight = _timeSlotLabel(
                   aboveRightSlot,
                   position: livePosition,
                   duration: duration,
                   use24Hour: use24Hour,
+                  chapterTitle: chapterTitleAt,
                 );
                 final hasAboveRow =
                     aboveLeft.isNotEmpty ||
@@ -4663,24 +4674,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                         position: livePosition,
                         duration: duration,
                         use24Hour: use24Hour,
+                        chapterTitle: chapterTitleAt,
                       ),
                       center: _timeSlotLabel(
                         belowCenterSlot,
                         position: livePosition,
                         duration: duration,
                         use24Hour: use24Hour,
+                        chapterTitle: chapterTitleAt,
                       ),
                       right: _timeSlotLabel(
                         belowRightSlot,
                         position: livePosition,
                         duration: duration,
                         use24Hour: use24Hour,
+                        chapterTitle: chapterTitleAt,
                       ),
-                      // The title moves into the trickplay preview while it is
-                      // on screen; otherwise it sits above the time row.
-                      chapterTitle: trickplayTile != null
-                          ? null
-                          : _currentChapterTitle(livePosition),
                     ),
                   ],
                 );

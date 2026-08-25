@@ -50,10 +50,13 @@ String formatPlaybackTimeSlot(
   required Duration duration,
   required bool use24Hour,
   double playbackSpeed = 1.0,
+  String? chapterTitle,
 }) {
   switch (slot) {
     case PlaybackTimeSlot.none:
       return '';
+    case PlaybackTimeSlot.chapterTitle:
+      return chapterTitle?.trim() ?? '';
     case PlaybackTimeSlot.elapsed:
       return formatPlaybackDuration(position);
     case PlaybackTimeSlot.totalDuration:

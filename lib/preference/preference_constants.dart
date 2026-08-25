@@ -189,6 +189,9 @@ enum PlaybackTimeSlot {
 
   /// Wall-clock time the item will finish at, e.g. `Ends at 21:45`.
   endsAt,
+
+  /// Title of the chapter at the current position, e.g. `Chapter 3`.
+  chapterTitle,
 }
 
 enum DesktopScrollWheelAction {

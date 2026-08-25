@@ -10124,6 +10124,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playbackTimeElapsed => '已播时间';
 
   @override
+  String get playbackTimeChapterTitle => 'Chapter title';
+
+  @override
   String get playbackTimeVideoSection => '视频播放';
 
   @override

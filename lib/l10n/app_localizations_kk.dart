@@ -10602,6 +10602,9 @@ class AppLocalizationsKk extends AppLocalizations {
   String get playbackTimeElapsed => 'Time elapsed';
 
   @override
+  String get playbackTimeChapterTitle => 'Chapter title';
+
+  @override
   String get playbackTimeVideoSection => 'Video Player';
 
   @override

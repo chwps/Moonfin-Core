@@ -40,13 +40,20 @@ class _PlaybackTimeLayoutScreenState extends State<_PlaybackTimeLayoutScreen> {
       PlaybackTimeSlot.totalDuration => l10n.playbackTimeTotal,
       PlaybackTimeSlot.timeRemaining => l10n.playbackTimeRemaining,
       PlaybackTimeSlot.endsAt => l10n.playbackTimeEndsAt,
+      PlaybackTimeSlot.chapterTitle => l10n.playbackTimeChapterTitle,
     };
   }
 
   String _preview(EnumPreference<PlaybackTimeSlot> preference) {
+    final slot = _prefs.get(preference);
+    // The settings preview has no real item, so stand in with a sample
+    // chapter name for the chapter title slot.
+    if (slot == PlaybackTimeSlot.chapterTitle) {
+      return AppLocalizations.of(context).chapterNumber(3);
+    }
     return formatPlaybackTimeSlot(
       context,
-      slot: _prefs.get(preference),
+      slot: slot,
       position: _previewPosition,
       duration: _previewDuration,
       use24Hour: _prefs.get(UserPreferences.use24HourClock),

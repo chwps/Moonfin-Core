@@ -10614,6 +10614,9 @@ class AppLocalizationsNl extends AppLocalizations {
   String get playbackTimeElapsed => 'Afgespeelde tijd';
 
   @override
+  String get playbackTimeChapterTitle => 'Chapter title';
+
+  @override
   String get playbackTimeVideoSection => 'Videospeler';
 
   @override

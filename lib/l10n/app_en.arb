@@ -9355,6 +9355,10 @@
   "@playbackTimeElapsed": {
     "description": "Progress bar time option showing how far into the item playback is"
   },
+  "playbackTimeChapterTitle": "Chapter title",
+  "@playbackTimeChapterTitle": {
+    "description": "Progress bar time option showing the title of the current chapter"
+  },
   "playbackTimeVideoSection": "Video Player",
   "@playbackTimeVideoSection": {
     "description": "Section header above the video progress bar time slots"

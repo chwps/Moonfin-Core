@@ -10618,6 +10618,9 @@ class AppLocalizationsPl extends AppLocalizations {
   String get playbackTimeElapsed => 'Czas od początku';
 
   @override
+  String get playbackTimeChapterTitle => 'Chapter title';
+
+  @override
   String get playbackTimeVideoSection => 'Odtwarzacz wideo';
 
   @override

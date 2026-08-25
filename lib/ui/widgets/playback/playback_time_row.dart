@@ -5,10 +5,6 @@ import 'package:moonfin_design/moonfin_design.dart';
 ///
 /// Each slot takes an equal third so the center label stays centered whatever
 /// its neighbours hold.
-///
-/// [chapterTitle] is rendered as a small pill above the center slot so the
-/// chapter name stays visible while scrubbing without disturbing the time
-/// slots.
 class PlaybackTimeRow extends StatelessWidget {
   const PlaybackTimeRow({
     super.key,
@@ -16,16 +12,12 @@ class PlaybackTimeRow extends StatelessWidget {
     required this.center,
     required this.right,
     this.bold = false,
-    this.chapterTitle,
   });
 
   final String left;
   final String center;
   final String right;
   final bool bold;
-
-  /// Chapter title shown centered above the row while it is non-empty.
-  final String? chapterTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -43,47 +35,11 @@ class PlaybackTimeRow extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       ),
     );
-    final row = Row(
+    return Row(
       children: [
         cell(left, TextAlign.left),
         cell(center, TextAlign.center),
         cell(right, TextAlign.right),
-      ],
-    );
-    final title = chapterTitle?.trim() ?? '';
-    if (title.isEmpty) return row;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Center(
-          child: Container(
-            margin: const EdgeInsets.only(bottom: AppSpacing.spaceXs),
-            padding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 3,
-            ),
-            decoration: BoxDecoration(
-              color: AppColorScheme.surfaceVariant.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.fromBorderSide(
-                const BorderSide(color: Colors.white24, width: 1),
-              ),
-            ),
-            child: Text(
-              title,
-              // Same colour as the time slots so the title reads as part of
-              // the same label group.
-              style: TextStyle(
-                color: Colors.white70,
-                fontSize: AppTypography.fontSizeXs,
-                fontWeight: FontWeight.w600,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ),
-        row,
       ],
     );
   }

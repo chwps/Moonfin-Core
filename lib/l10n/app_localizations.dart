@@ -18742,6 +18742,12 @@ abstract class AppLocalizations {
   /// **'Time elapsed'**
   String get playbackTimeElapsed;
 
+  /// Progress bar time option showing the title of the current chapter
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter title'**
+  String get playbackTimeChapterTitle;
+
   /// Section header above the video progress bar time slots
   ///
   /// In en, this message translates to:

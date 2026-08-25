@@ -10564,6 +10564,9 @@ class AppLocalizationsTr extends AppLocalizations {
   String get playbackTimeElapsed => 'Geçen süre';
 
   @override
+  String get playbackTimeChapterTitle => 'Chapter title';
+
+  @override
   String get playbackTimeVideoSection => 'Video Oynatıcı';
 
   @override

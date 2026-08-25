@@ -163,13 +163,14 @@ void main() {
     const duration = Duration(hours: 1, minutes: 58, seconds: 33);
     const position = Duration(minutes: 42, seconds: 10);
 
-    String slot(BuildContext context, PlaybackTimeSlot value) {
+    String slot(BuildContext context, PlaybackTimeSlot value, {String? chapterTitle}) {
       return formatPlaybackTimeSlot(
         context,
         slot: value,
         position: position,
         duration: duration,
         use24Hour: true,
+        chapterTitle: chapterTitle,
       );
     }
 
@@ -195,11 +196,31 @@ void main() {
       );
     });
 
-    testWidgets('only none renders nothing', (tester) async {
+    testWidgets('chapterTitle renders the chapter at the position', (tester) async {
+      final context = await _localizedContext(tester);
+      expect(
+        slot(context, PlaybackTimeSlot.chapterTitle, chapterTitle: 'The Heist'),
+        'The Heist',
+      );
+    });
+
+    testWidgets('chapterTitle collapses without a chapter name', (tester) async {
+      final context = await _localizedContext(tester);
+      expect(slot(context, PlaybackTimeSlot.chapterTitle), isEmpty);
+    });
+
+    testWidgets('only none (or an empty chapter) renders nothing', (tester) async {
       final context = await _localizedContext(tester);
       for (final value in PlaybackTimeSlot.values) {
+        final label = slot(
+          context,
+          value,
+          chapterTitle: value == PlaybackTimeSlot.chapterTitle
+              ? 'Sample chapter'
+              : null,
+        );
         expect(
-          slot(context, value).isEmpty,
+          label.isEmpty,
           value == PlaybackTimeSlot.none,
           reason: 'slot $value',
         );
